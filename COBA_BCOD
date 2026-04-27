@@ -1,0 +1,159 @@
+import tkinter as tk
+from tkinter import messagebox, filedialog
+import pandas as pd
+import os
+from tensorflow.keras.models import load_model
+
+# Load the trained models
+first_model = load_model('TRAIN_BOD.keras')
+second_model = load_model('TRAIN_COD.keras')
+
+# Mean and Std for the first model (Replace with actual training parameters)
+X_train_mean = pd.Series({'pH': 8.367678646530425, 'TDS': 318.53973116193504500, 
+                          'DO': 9.118303520338875, 'NH3': 0.23410714218126877})
+X_train_std = pd.Series({'pH': 0.34397243784223563, 'TDS': 37.40881673254077, 
+                         'DO': 0.3466101725210335, 'NH3': 0.05789947057112059})
+
+# Mean and Std for the second model (Replace with actual training parameters)
+second_model_mean = pd.Series({'pH': 6.902212389380531, 'TDS': 31.877345132743365, 
+                                'DO': 5.146017699115043, 'BOD': 6.42283185840708})
+second_model_std = pd.Series({'pH': 0.47692604718969794, 'TDS': 42.1531644087898, 
+                               'DO': 1.4818566658943007, 'BOD': 6.50419060916918})
+
+# Logger to store predictions
+data_logger = []
+
+# Helper function to normalize data
+def preprocess_input(data, mean, std, columns):
+    """
+    Preprocess input by selecting relevant columns and normalizing.
+    """
+    data = data[columns]  # Select required columns
+    return (data - mean[columns]) / std[columns]
+
+# Function to predict BOD using the first model
+def predict_bod_manual():
+    try:
+        # Get input values
+        ph = float(ph_entry.get())
+        tds = float(tds_entry.get())
+        do = float(do_entry.get())
+        nh3 = float(nh3_entry.get())
+
+        # Prepare input data
+        input_data = pd.DataFrame([[ph, tds, do, nh3]], columns=['pH', 'TDS', 'DO', 'NH3'])
+
+        # Normalize data and predict
+        normalized_data = preprocess_input(input_data, X_train_mean, X_train_std, ['pH', 'TDS', 'DO', 'NH3'])
+        prediction = first_model.predict(normalized_data)
+        predicted_bod = prediction[0][0]
+
+        # Log and display results
+        data_logger.append({'pH': ph, 'TDS': tds, 'DO': do, 'NH3': nh3, 'Predicted BOD': predicted_bod})
+        update_logger()
+        messagebox.showinfo("Prediction", f"Predicted BOD: {predicted_bod:.2f}")
+    except ValueError:
+        messagebox.showerror("Input Error", "Please enter valid numeric values.")
+    except Exception as e:
+        messagebox.showerror("Error", str(e))
+
+# Function to predict BOD and the next model
+def predict_bod_and_next_model():
+    try:
+        # Get input values
+        ph = float(ph_entry.get())
+        tds = float(tds_entry.get())
+        do = float(do_entry.get())
+        nh3 = float(nh3_entry.get())
+
+        # Prepare input data
+        input_data = pd.DataFrame([[ph, tds, do, nh3]], columns=['pH', 'TDS', 'DO', 'NH3'])
+
+        # Normalize data and predict BOD
+        normalized_data = preprocess_input(input_data, X_train_mean, X_train_std, ['pH', 'TDS', 'DO', 'NH3'])
+        prediction = first_model.predict(normalized_data)
+        predicted_bod = prediction[0][0]
+
+        # Prepare input for second model
+        second_input = pd.DataFrame([[ph, tds, do, predicted_bod]], 
+                                    columns=['pH', 'TDS', 'DO', 'BOD'])
+        normalized_second_input = preprocess_input(second_input, second_model_mean, second_model_std, 
+                                                   ['pH', 'TDS', 'DO', 'BOD'])
+
+        # Predict second model
+        second_prediction = second_model.predict(normalized_second_input)
+        final_result = second_prediction[0][0]
+
+        # Log and display results
+        data_logger.append({'pH': ph, 'TDS': tds, 'DO': do, 'NH3': nh3, 
+                            'Predicted BOD': predicted_bod, 'Final Result': final_result})
+        update_logger()
+        messagebox.showinfo("Prediction", f"Predicted BOD: {predicted_bod:.2f}\n Predicted COD: {final_result:.2f}")
+    except ValueError:
+        messagebox.showerror("Input Error", "Please enter valid numeric values.")
+    except Exception as e:
+        messagebox.showerror("Error", str(e))
+
+# Function to update logger display
+def update_logger():
+    logger_listbox.delete(0, tk.END)
+    for entry in data_logger:
+        log_entry = (f"pH: {entry['pH']}, TDS: {entry['TDS']}, DO: {entry['DO']}, "
+                     f"NH3: {entry['NH3']}, Predicted BOD: {entry['Predicted BOD']:.2f}")
+        if 'Final Result' in entry:
+            log_entry += f", Final Result: {entry['Final Result']:.2f}"
+        logger_listbox.insert(tk.END, log_entry)
+
+# Function to export logger to CSV
+def export_to_csv():
+    try:
+        file_path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV files", "*.csv")])
+        if not file_path:
+            return
+        pd.DataFrame(data_logger).to_csv(file_path, index=False)
+        messagebox.showinfo("Export Successful", f"Data exported to {file_path}.")
+    except Exception as e:
+        messagebox.showerror("Export Error", str(e))
+
+# Function to clear the logger
+def clear_logger():
+    global data_logger
+    data_logger = []
+    update_logger()
+
+# GUI Setup
+root = tk.Tk()
+root.title("Water Quality Prediction")
+
+# Input fields
+tk.Label(root, text="pH:").grid(row=0, column=0, padx=10, pady=5, sticky="e")
+ph_entry = tk.Entry(root)
+ph_entry.grid(row=0, column=1, padx=10, pady=5)
+
+tk.Label(root, text="TDS:").grid(row=1, column=0, padx=10, pady=5, sticky="e")
+tds_entry = tk.Entry(root)
+tds_entry.grid(row=1, column=1, padx=10, pady=5)
+
+tk.Label(root, text="DO:").grid(row=2, column=0, padx=10, pady=5, sticky="e")
+do_entry = tk.Entry(root)
+do_entry.grid(row=2, column=1, padx=10, pady=5)
+
+tk.Label(root, text="NH3:").grid(row=3, column=0, padx=10, pady=5, sticky="e")
+nh3_entry = tk.Entry(root)
+nh3_entry.grid(row=3, column=1, padx=10, pady=5)
+
+# Buttons
+tk.Button(root, text="Predict BOD (Manual)", command=predict_bod_manual).grid(row=4, column=0, columnspan=2, pady=5)
+tk.Button(root, text="Predict BOD & COD", command=predict_bod_and_next_model).grid(row=5, column=0, columnspan=2, pady=5)
+
+# Logger display
+tk.Label(root, text="Prediction Logger:").grid(row=6, column=0, columnspan=2, pady=5)
+logger_listbox = tk.Listbox(root, width=60, height=10)
+logger_listbox.grid(row=7, column=0, columnspan=2, padx=10, pady=5)
+
+# Logger controls
+tk.Button(root, text="Export to CSV", command=export_to_csv).grid(row=8, column=0, pady=5)
+tk.Button(root, text="Clear Logger", command=clear_logger).grid(row=8, column=1, pady=5)
+
+# Start GUI
+root.mainloop()
